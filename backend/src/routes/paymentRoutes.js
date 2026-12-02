@@ -4,7 +4,6 @@ dotenv.config();
 import express from "express";
 import Razorpay from "razorpay";
 import crypto from "crypto";
-import jwt from "jsonwebtoken";
 import PDFDocument from "pdfkit";
 import fs from "fs";
 import path from "path";
@@ -19,166 +18,6 @@ import checkoutNodeJssdk
 from "@paypal/checkout-server-sdk";
 
 const router = express.Router();
-
-// Provider webhooks are verified independently and do not use student JWT auth.
-// express.json verify hook in server.js stores the exact raw request bytes.
-const addMonthsForWebhook = (date, months) => {
-  const result = new Date(date);
-  const day = result.getDate();
-  result.setMonth(result.getMonth() + months);
-  if (result.getDate() < day) result.setDate(0);
-  return result;
-};
-
-async function settleWebhookPayment({ orderId, paymentId, gateway, eventId }) {
-  if (!orderId || !paymentId) return { ignored: true, reason: "Missing provider order/payment ID" };
-  const pending = await Payment.findOne({ orderId, paymentGateway: gateway });
-  if (!pending) return { ignored: true, reason: "No matching payment order" };
-  if (pending.status === "Paid") return { alreadyPaid: true };
-  if (pending.webhookEventIds?.includes(eventId)) return { duplicateEvent: true };
-
-  const user = await User.findById(pending.student);
-  if (!user) return { ignored: true, reason: "Student not found" };
-  const expectedCurrency = gateway === "razorpay" ? "INR" : "USD";
-  if (pending.currency !== expectedCurrency || countryCurrency(user.country) !== expectedCurrency) {
-    return { ignored: true, reason: "Country/currency mismatch" };
-  }
-
-  // Claim settlement atomically so repeated webhook deliveries cannot extend a subscription twice.
-  const claimed = await Payment.findOneAndUpdate(
-    { _id: pending._id, status: "Pending" },
-    { $set: { status: "Paid", paymentId, paidAt: new Date() }, $addToSet: { webhookEventIds: eventId || `${gateway}:${paymentId}` } },
-    { new: true }
-  );
-  if (!claimed) return { alreadyPaid: true };
-
-  const now = new Date();
-  const currentExpiry = user.subscription?.status === "active" && user.subscription?.validUntil && new Date(user.subscription.validUntil) > now
-    ? new Date(user.subscription.validUntil) : now;
-  const validUntil = addMonthsForWebhook(currentExpiry, claimed.durationMonths || 1);
-  const startDate = user.subscription?.status === "active" && user.subscription?.startDate
-    ? new Date(user.subscription.startDate) : now;
-
-  claimed.startDate = currentExpiry;
-  claimed.validUntil = validUntil;
-  claimed.nextDueDate = validUntil;
-  await claimed.save();
-
-  user.paymentStatus = "Paid";
-  user.course = claimed.course;
-  user.subscription = {
-    planType: claimed.planType,
-    status: "active",
-    startDate,
-    validUntil,
-    currency: claimed.currency,
-    amountPaid: claimed.amount,
-    lastPayment: claimed._id,
-  };
-  const course = await Course.findById(claimed.course);
-  if (course) {
-    if (!user.levelHistory) user.levelHistory = [];
-    user.levelHistory.push({ course: course._id, grade: course.grade, paidAt: now });
-    if (!user.unlockedLevels) user.unlockedLevels = [];
-    if (!user.unlockedLevels.includes(course.grade)) user.unlockedLevels.push(course.grade);
-  }
-  await user.save();
-  return { settled: true, paymentId: claimed._id };
-}
-
-router.post("/webhooks/razorpay", async (req, res) => {
-  try {
-    const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
-    const signature = req.headers["x-razorpay-signature"];
-    if (!secret || !signature || !req.rawBody) return res.status(400).json({ success: false, message: "Webhook verification is not configured" });
-    const expected = crypto.createHmac("sha256", secret).update(req.rawBody).digest("hex");
-    const a = Buffer.from(expected);
-    const b = Buffer.from(String(signature));
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return res.status(401).json({ success: false, message: "Invalid Razorpay webhook signature" });
-
-    const event = req.body?.event;
-    if (!["payment.captured", "order.paid"].includes(event)) return res.json({ received: true, ignored: true });
-    const entity = event === "payment.captured" ? req.body?.payload?.payment?.entity : req.body?.payload?.payment?.entity;
-    const orderId = entity?.order_id;
-    const paymentId = entity?.id;
-    const result = await settleWebhookPayment({ orderId, paymentId, gateway: "razorpay", eventId: req.body?.id || `${event}:${paymentId}` });
-    return res.json({ received: true, ...result });
-  } catch (error) {
-    console.error("RAZORPAY WEBHOOK ERROR:", error);
-    return res.status(500).json({ success: false, message: "Webhook processing failed" });
-  }
-});
-
-router.post("/webhooks/paypal", async (req, res) => {
-  try {
-    const webhookId = process.env.PAYPAL_WEBHOOK_ID;
-    if (!webhookId) return res.status(400).json({ success: false, message: "PayPal webhook is not configured" });
-    const headers = req.headers;
-    const apiBase = process.env.PAYPAL_MODE === "live"
-      ? "https://api-m.paypal.com"
-      : "https://api-m.sandbox.paypal.com";
-    const credentials = Buffer.from(`${process.env.PAYPAL_CLIENT_ID}:${process.env.PAYPAL_CLIENT_SECRET}`).toString("base64");
-    const tokenResponse = await fetch(`${apiBase}/v1/oauth2/token`, {
-      method: "POST",
-      headers: { Authorization: `Basic ${credentials}`, "Content-Type": "application/x-www-form-urlencoded" },
-      body: "grant_type=client_credentials",
-    });
-    if (!tokenResponse.ok) throw new Error("Could not authenticate with PayPal for webhook verification");
-    const tokenData = await tokenResponse.json();
-    const verificationResponse = await fetch(`${apiBase}/v1/notifications/verify-webhook-signature`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${tokenData.access_token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        auth_algo: headers["paypal-auth-algo"],
-        cert_url: headers["paypal-cert-url"],
-        transmission_id: headers["paypal-transmission-id"],
-        transmission_sig: headers["paypal-transmission-sig"],
-        transmission_time: headers["paypal-transmission-time"],
-        webhook_id: webhookId,
-        webhook_event: req.body,
-      }),
-    });
-    if (!verificationResponse.ok) throw new Error("PayPal webhook signature verification request failed");
-    const verification = await verificationResponse.json();
-    if (verification.verification_status !== "SUCCESS") return res.status(401).json({ success: false, message: "Invalid PayPal webhook signature" });
-
-    const event = req.body?.event_type;
-    if (event !== "PAYMENT.CAPTURE.COMPLETED") return res.json({ received: true, ignored: true });
-    const resource = req.body?.resource || {};
-    const orderId = resource.supplementary_data?.related_ids?.order_id;
-    const paymentId = resource.id;
-    const result = await settleWebhookPayment({ orderId, paymentId, gateway: "paypal", eventId: req.body?.id || `paypal:${paymentId}` });
-    return res.json({ received: true, ...result });
-  } catch (error) {
-    console.error("PAYPAL WEBHOOK ERROR:", error);
-    return res.status(500).json({ success: false, message: "Webhook processing failed" });
-  }
-});
-
-// Every payment endpoint requires a valid logged-in session.
-router.use((req, res, next) => {
-  try {
-    const header = req.headers.authorization || "";
-    const token = header.startsWith("Bearer ") ? header.slice(7) : header;
-    if (!token) return res.status(401).json({ success: false, message: "Authentication required" });
-    req.user = jwt.verify(token, process.env.JWT_SECRET);
-    if (!req.user?.id) return res.status(401).json({ success: false, message: "Invalid session" });
-    next();
-  } catch {
-    return res.status(401).json({ success: false, message: "Invalid or expired session" });
-  }
-});
-
-const isAdmin = (req) => req.user?.role === "admin";
-const sameId = (a, b) => String(a || "") === String(b || "");
-const countryCurrency = (country) => country === "IN" ? "INR" : country === "OTHER" ? "USD" : null;
-
-// Old client-trusted amount endpoints are intentionally disabled.
-// Use the package endpoints below, which calculate fees from Course pricing on the server.
-router.post("/create-order", (req, res) => res.status(410).json({ success: false, message: "Legacy payment endpoint disabled. Use /create-package-order." }));
-router.post("/verify", (req, res) => res.status(410).json({ success: false, message: "Legacy payment endpoint disabled. Use /verify-package." }));
-router.post("/paypal/create-order", (req, res) => res.status(410).json({ success: false, message: "Legacy payment endpoint disabled. Use /paypal/create-package-order." }));
-router.post("/paypal/capture-order", (req, res) => res.status(410).json({ success: false, message: "Legacy payment endpoint disabled. Use /paypal/capture-package-order." }));
 
 // ========================================
 // RAZORPAY
@@ -441,24 +280,20 @@ user.levelHistory.push({
 
 import { getPricingQuote } from "../utils/packagePricing.js";
 
-const addMonths = (date, months) => {
-  const result = new Date(date);
-  const day = result.getDate();
-  result.setMonth(result.getMonth() + months);
-  // Avoid month overflow (e.g. Jan 31 + 1 month).
-  if (result.getDate() < day) result.setDate(0);
-  return result;
-};
-
 router.post("/create-package-order", async (req, res) => {
   try {
-    const { courseId, classType, planType } = req.body;
-    if (!courseId) return res.status(400).json({ success: false, message: "courseId is required" });
-    const user = await User.findById(req.user.id);
-    const course = await Course.findById(courseId);
-    const currency = countryCurrency(user?.country);
-    if (!currency) return res.status(400).json({ success: false, message: "Please complete your country selection before payment" });
-    if (currency !== "INR") return res.status(403).json({ success: false, message: "PayPal is required for students registered outside India" });
+    const { userId, courseId, classType, planType, currency = "INR" } = req.body;
+    if (!userId || !courseId) {
+      return res.status(400).json({ success: false, message: "userId and courseId are required" });
+    }
+    if (currency !== "INR") {
+      return res.status(400).json({ success: false, message: "Use the PayPal package flow for USD payments" });
+    }
+
+    const [user, course] = await Promise.all([
+      User.findById(userId),
+      Course.findById(courseId),
+    ]);
     if (!user || !course) {
       return res.status(404).json({ success: false, message: "Student or course not found" });
     }
@@ -485,7 +320,7 @@ router.post("/create-package-order", async (req, res) => {
       orderId: order.id,
       status: "Pending",
       paymentGateway: "razorpay",
-      paymentCountry: user.country,
+      paymentCountry: "India",
       classType,
       planType,
       durationMonths: quote.durationMonths,
@@ -517,11 +352,8 @@ router.post("/verify-package", async (req, res) => {
       return res.status(400).json({ success: false, message: "Missing Razorpay verification fields" });
     }
 
-    const pending = await Payment.findOne({ orderId: razorpay_order_id, paymentGateway: "razorpay" });
+    const pending = await Payment.findOne({ orderId: razorpay_order_id });
     if (!pending) return res.status(404).json({ success: false, message: "Pending package order not found" });
-    if (!sameId(pending.student, req.user.id) && !isAdmin(req)) return res.status(403).json({ success: false, message: "You cannot verify another student's payment" });
-    const owner = await User.findById(pending.student);
-    if (!owner || countryCurrency(owner.country) !== "INR" || pending.currency !== "INR") return res.status(403).json({ success: false, message: "Razorpay is only available for India registrations" });
     if (pending.status === "Paid") {
       return res.json({ success: true, alreadyPaid: true, payment: pending });
     }
@@ -563,17 +395,13 @@ router.post("/verify-package", async (req, res) => {
     if (!user) return res.status(404).json({ success: false, message: "Student not found" });
 
     const now = new Date();
-    const currentExpiry = user.subscription?.status === "active" && user.subscription?.validUntil && new Date(user.subscription.validUntil) > now
-      ? new Date(user.subscription.validUntil) : now;
-    const validUntil = addMonths(currentExpiry, pending.durationMonths || 1);
-    const subscriptionStart = user.subscription?.status === "active" && user.subscription?.startDate
-      ? new Date(user.subscription.startDate) : now;
+    // One-time purchase: access does not expire and no renewal is scheduled.
     pending.paymentId = razorpay_payment_id;
     pending.status = "Paid";
     pending.paidAt = now;
-    pending.startDate = currentExpiry;
-    pending.validUntil = validUntil;
-    pending.nextDueDate = validUntil;
+    pending.startDate = now;
+    pending.validUntil = null;
+    pending.nextDueDate = null;
     await pending.save();
 
     user.paymentStatus = "Paid";
@@ -581,8 +409,8 @@ router.post("/verify-package", async (req, res) => {
     user.subscription = {
       planType: pending.planType,
       status: "active",
-      startDate: subscriptionStart,
-      validUntil,
+      startDate: now,
+      validUntil: null,
       currency: pending.currency,
       amountPaid: pending.amount,
       lastPayment: pending._id,
@@ -607,12 +435,15 @@ router.post("/verify-package", async (req, res) => {
 
 router.post("/paypal/create-package-order", async (req, res) => {
   try {
-    const { courseId, classType, planType } = req.body;
-    if (!courseId) return res.status(400).json({ success: false, message: "courseId is required" });
-    const user = await User.findById(req.user.id);
-    const course = await Course.findById(courseId);
+    const { userId, courseId, classType, planType } = req.body;
+    if (!userId || !courseId) {
+      return res.status(400).json({ success: false, message: "userId and courseId are required" });
+    }
+    const [user, course] = await Promise.all([
+      User.findById(userId),
+      Course.findById(courseId),
+    ]);
     if (!user || !course) return res.status(404).json({ success: false, message: "Student or course not found" });
-    if (countryCurrency(user.country) !== "USD") return res.status(403).json({ success: false, message: "PayPal is only available for students registered outside India" });
 
     const quote = getPricingQuote(course, { currency: "USD", classType, planType });
     const request = new checkoutNodeJssdk.orders.OrdersCreateRequest();
@@ -643,7 +474,7 @@ router.post("/paypal/create-package-order", async (req, res) => {
       orderId: order.result.id,
       status: "Pending",
       paymentGateway: "paypal",
-      paymentCountry: user.country,
+      paymentCountry: "International",
       classType,
       planType,
       durationMonths: quote.durationMonths,
@@ -669,9 +500,6 @@ router.post("/paypal/capture-package-order", async (req, res) => {
 
     const pending = await Payment.findOne({ orderId, paymentGateway: "paypal" });
     if (!pending) return res.status(404).json({ success: false, message: "Pending package order not found" });
-    if (!sameId(pending.student, req.user.id) && !isAdmin(req)) return res.status(403).json({ success: false, message: "You cannot capture another student's payment" });
-    const owner = await User.findById(pending.student);
-    if (!owner || countryCurrency(owner.country) !== "USD" || pending.currency !== "USD") return res.status(403).json({ success: false, message: "PayPal is only available for non-India registrations" });
     if (pending.status === "Paid") return res.json({ success: true, alreadyPaid: true, payment: pending });
 
     const getRequest = new checkoutNodeJSSdk.orders.OrdersGetRequest(orderId);
@@ -707,17 +535,13 @@ router.post("/paypal/capture-package-order", async (req, res) => {
     const user = await User.findById(pending.student);
     if (!user) return res.status(404).json({ success: false, message: "Student not found" });
     const now = new Date();
-    const currentExpiry = user.subscription?.status === "active" && user.subscription?.validUntil && new Date(user.subscription.validUntil) > now
-      ? new Date(user.subscription.validUntil) : now;
-    const validUntil = addMonths(currentExpiry, pending.durationMonths || 1);
-    const subscriptionStart = user.subscription?.status === "active" && user.subscription?.startDate
-      ? new Date(user.subscription.startDate) : now;
+    // One-time purchase: access does not expire and no renewal is scheduled.
     pending.status = "Paid";
     pending.paymentId = capture.id;
     pending.paidAt = now;
-    pending.startDate = currentExpiry;
-    pending.validUntil = validUntil;
-    pending.nextDueDate = validUntil;
+    pending.startDate = now;
+    pending.validUntil = null;
+    pending.nextDueDate = null;
     await pending.save();
 
     user.paymentStatus = "Paid";
@@ -725,8 +549,8 @@ router.post("/paypal/capture-package-order", async (req, res) => {
     user.subscription = {
       planType: pending.planType,
       status: "active",
-      startDate: subscriptionStart,
-      validUntil,
+      startDate: now,
+      validUntil: null,
       currency: "USD",
       amountPaid: pending.amount,
       lastPayment: pending._id,
@@ -751,7 +575,7 @@ router.post("/paypal/capture-package-order", async (req, res) => {
 // ========================================
 
 router.get("/", async (req, res) => {
-  if (!isAdmin(req)) return res.status(403).json({ success: false, message: "Admin access required" });
+
   try {
 
     const payments =
@@ -797,7 +621,7 @@ router.get("/", async (req, res) => {
 router.get(
   "/student/:userId",
   async (req, res) => {
-    if (!sameId(req.params.userId, req.user.id) && !isAdmin(req)) return res.status(403).json({ success: false, message: "Access denied" });
+
     try {
 
       const payments =
@@ -842,7 +666,7 @@ router.get(
 router.get(
   "/history/:userId",
   async (req, res) => {
-    if (!sameId(req.params.userId, req.user.id) && !isAdmin(req)) return res.status(403).json({ success: false, message: "Access denied" });
+
     try {
 
       const payments =
@@ -910,13 +734,13 @@ router.get(
           );
 
       if (!payment) {
-        return res.status(404).json({ success: false, message: "Payment not found" });
-      }
-      if (payment.status !== "Paid") {
-        return res.status(409).json({ success: false, message: "Invoice is available only after payment is confirmed" });
-      }
-      if (!sameId(payment.student?._id || payment.student, req.user.id) && !isAdmin(req)) {
-        return res.status(403).json({ success: false, message: "You cannot access another student's invoice" });
+
+        return res.status(404).json({
+          success: false,
+          message:
+            "Payment not found",
+        });
+
       }
 
       // ====================================

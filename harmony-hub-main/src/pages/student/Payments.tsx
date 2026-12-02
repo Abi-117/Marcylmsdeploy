@@ -6,8 +6,6 @@ import {
   CreditCard,
   CheckCircle2,
   XCircle,
-  Download,
-  RefreshCw,
 } from "lucide-react";
 
 import { useAuth } from "@/store/auth";
@@ -59,135 +57,39 @@ function formatCurrency(amount: number, currency?: string) {
 
 function PaymentHistory() {
   const user = useAuth((s) => s.user);
-  const token = useAuth((s) => s.token) || localStorage.getItem("token") || "";
-  const authHeaders = { Authorization: `Bearer ${token}` };
 
   const [payments, setPayments] = useState<Payment[]>([]);
   const [loading, setLoading] = useState(true);
-  const [paying, setPaying] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const [errorMessage, setErrorMessage] = useState("");
 
-  const startPackagePayment = async () => {
-    if (!user?._id || !user.course) {
-      alert("Your course registration is missing. Please contact the academy.");
-      return;
-    }
-    const currency = user.subscription?.currency || "INR";
-    const planType = user.subscription?.planType || "monthly";
-    const classType = user.classType || "Individual";
-    setPaying(true);
-    try {
-      const endpoint = currency === "USD"
-        ? `${API}/payments/paypal/create-package-order`
-        : `${API}/payments/create-package-order`;
-      const response = await axios.post(endpoint, {
-        courseId: user.course,
-        classType,
-        planType,
-      }, { headers: authHeaders });
-      const result = response.data;
-
-      if (currency === "USD") {
-        if (!result.approvalUrl) throw new Error("PayPal approval URL missing");
-        window.location.href = result.approvalUrl;
-        return;
-      }
-
-      const loadRazorpay = () => new Promise<boolean>((resolve) => {
-        if ((window as any).Razorpay) return resolve(true);
-        const script = document.createElement("script");
-        script.src = "https://checkout.razorpay.com/v1/checkout.js";
-        script.onload = () => resolve(true);
-        script.onerror = () => resolve(false);
-        document.body.appendChild(script);
-      });
-      if (!(await loadRazorpay())) throw new Error("Unable to load Razorpay checkout");
-
-      const checkout = new (window as any).Razorpay({
-        key: result.razorpayKey,
-        amount: result.order.amount,
-        currency: result.order.currency,
-        name: "Marcys Academy",
-        description: `${result.quote.courseName} - ${result.quote.planType}`,
-        order_id: result.order.id,
-        handler: async (paymentResponse: any) => {
-          try {
-            await axios.post(`${API}/payments/verify-package`, paymentResponse, { headers: authHeaders });
-            alert("Payment successful. Your package is now active.");
-            window.location.reload();
-          } catch (error: any) {
-            alert(error.response?.data?.message || "Payment verification failed");
-          }
-        },
-        prefill: { name: user.name, email: user.email, contact: user.phone || "" },
-        theme: { color: "#C49A45" },
-      });
-      checkout.open();
-    } catch (error: any) {
-      alert(error.response?.data?.message || error.message || "Unable to start payment");
-    } finally {
-      setPaying(false);
-    }
-  };
-
-  // FETCH PAYMENT HISTORY WITH AUTHENTICATION
-  const fetchPayments = async (showSpinner = false) => {
-    if (!user?._id || !token) return;
-    if (showSpinner) setRefreshing(true);
-    setErrorMessage("");
-    try {
-      const res = await axios.get(`${API}/payments/history/${user._id}`, {
-        headers: authHeaders,
-      });
-      setPayments(Array.isArray(res.data) ? res.data : []);
-    } catch (error: any) {
-      setErrorMessage(error.response?.data?.message || "Unable to load payment history. Please try again.");
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  };
-
-  const downloadInvoice = async (payment: Payment) => {
-    if (payment.status !== "Paid") {
-      alert("Invoice will be available after payment is confirmed.");
-      return;
-    }
-    try {
-      const response = await axios.get(`${API}/payments/invoice/${payment._id}`, {
-        headers: authHeaders,
-        responseType: "blob",
-      });
-      const blobUrl = URL.createObjectURL(new Blob([response.data], { type: "application/pdf" }));
-      const link = document.createElement("a");
-      link.href = blobUrl;
-      link.download = `marcys-invoice-${payment._id}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(blobUrl);
-    } catch (error: any) {
-      alert("Invoice download failed. Please sign in again and retry.");
-    }
-  };
-
+  // FETCH PAYMENTS
   useEffect(() => {
-    fetchPayments();
+    const fetchPayments = async () => {
+      try {
+        const res = await axios.get(
+          `${API}/payments/history/${user?._id}`
+        );
+
+        setPayments(Array.isArray(res.data) ? res.data : []);
+      } catch (err) {
+        console.log("Payment History Error:", err);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    if (user?._id) fetchPayments();
+
     const paypalOrderId = new URLSearchParams(window.location.search).get("token");
-    if (paypalOrderId && token) {
-      axios.post(`${API}/payments/paypal/capture-package-order`,
-        { orderId: paypalOrderId }, { headers: authHeaders })
-        .then(async () => {
+    if (paypalOrderId) {
+      axios.post(`${API}/payments/paypal/capture-package-order`, { orderId: paypalOrderId })
+        .then(() => {
           window.history.replaceState({}, document.title, window.location.pathname);
-          await fetchPayments();
-          alert("PayPal payment confirmation received. Your payment status has been refreshed.");
+          alert("PayPal payment successful. Your package is now active.");
+          window.location.reload();
         })
-        .catch((error) => {
-          alert(error.response?.data?.message || "PayPal payment capture failed. Please refresh payment history.");
-        });
+        .catch((error) => alert(error.response?.data?.message || "PayPal payment capture failed"));
     }
-  }, [user?._id, token]);
+  }, [user?._id]);
 
   // LOADING
   if (loading) {
@@ -204,32 +106,6 @@ function PaymentHistory() {
         title="Payment History"
         subtitle="All your transactions"
       />
-
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">Payment status is updated after secure provider confirmation.</p>
-        <Button variant="outline" size="sm" onClick={() => fetchPayments(true)} disabled={refreshing}>
-          <RefreshCw className={`mr-2 h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
-          {refreshing ? "Refreshing..." : "Refresh status"}
-        </Button>
-      </div>
-      {errorMessage && <div className="mb-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{errorMessage}</div>}
-
-      {(user?.subscription?.status !== "active" ||
-        (user?.subscription?.validUntil && new Date(user.subscription.validUntil).getTime() <= Date.now())) && (
-        <Card className="mb-6 border-gold/30">
-          <CardContent className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <div className="font-semibold">Complete your selected package payment</div>
-              <div className="text-sm text-muted-foreground">
-                {user?.subscription?.planType || "monthly"} · {user?.subscription?.currency || "INR"} · {user?.classType || "Individual"}
-              </div>
-            </div>
-            <Button onClick={startPackagePayment} disabled={paying}>
-              {paying ? "Preparing payment..." : "Pay Now"}
-            </Button>
-          </CardContent>
-        </Card>
-      )}
 
       {payments.length === 0 ? (
         <div className="rounded-xl border p-6 text-muted-foreground">
@@ -275,9 +151,12 @@ function PaymentHistory() {
 
                 {p.planType && (
                   <div className="mt-3 text-sm text-muted-foreground">
-                    <div>Plan: <strong className="text-foreground">{p.planType}</strong> · {p.durationMonths || 1} month(s)</div>
+                    {p.status === "Paid" ? (
+                      <div>Purchase: <strong className="text-foreground">One-Time Access</strong></div>
+                    ) : (
+                      <div>Selected package: <strong className="text-foreground">{p.planType}</strong></div>
+                    )}
                     {p.classType && <div>Class: {p.classType}</div>}
-                    {p.validUntil && <div>Valid until: {format(new Date(p.validUntil), "dd MMM yyyy")}</div>}
                   </div>
                 )}
 
@@ -314,11 +193,14 @@ function PaymentHistory() {
                 <Button
                   className="mt-5 w-full"
                   variant="outline"
-                  disabled={p.status !== "Paid"}
-                  onClick={() => downloadInvoice(p)}
+                  onClick={() =>
+                    window.open(
+                      `${API}/payments/invoice/${p._id}`,
+                      "_blank"
+                    )
+                  }
                 >
-                  <Download className="mr-2 h-4 w-4" />
-                  {p.status === "Paid" ? "Download Invoice" : "Invoice after payment"}
+                  Download Invoice
                 </Button>
 
               </CardContent>
