@@ -34,11 +34,19 @@ export const register = async (req, res) => {
       image,
       classType,
       planType,
+      country,
       currency,
       subject,
       experience,
       customExperience,
     } = req.body;
+
+    // Country is selected at signup. Currency is derived on the server.
+    const normalizedCountry = String(country || "").trim().toUpperCase();
+    if (role === "student" && !["IN", "OTHER"].includes(normalizedCountry)) {
+      return res.status(400).json({ message: "Please select India or Outside India." });
+    }
+    const paymentCurrency = normalizedCountry === "IN" ? "INR" : "USD";
 
     // =========================
     // EMAIL EXISTS
@@ -273,6 +281,8 @@ export const register = async (req, res) => {
 
       phone,
 
+      country: role === "student" ? normalizedCountry : "IN",
+
       course,
 
       mode,
@@ -325,6 +335,12 @@ export const register = async (req, res) => {
           ? assignedGroup.groupName
           : "",
     });
+
+    if (role === "student") {
+      user.subscription.currency = paymentCurrency;
+      user.subscription.planType = ["monthly", "quarterly", "halfYearly", "annual"].includes(planType) ? planType : "monthly";
+      await user.save();
+    }
 
     // =========================
     // ADD USER TO GROUP

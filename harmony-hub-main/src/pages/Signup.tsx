@@ -82,7 +82,7 @@ function Signup() {
 
     classType: "",
     planType: "monthly",
-    currency: "INR",
+    country: "IN",
   });
 
   // ===============================
@@ -253,7 +253,7 @@ function Signup() {
 
             classType: selectedGradeCourse?.classMode,
             planType: data.planType,
-            currency: data.currency,
+            country: data.country,
 
             availableDays: data.availableDays,
 
@@ -273,12 +273,7 @@ function Signup() {
         return;
       }
 
-      localStorage.setItem(
-        "token",
-        result.token
-      );
-
-      login(result.user);
+      login(result.user, result.token);
 
       navigate("/student");
     } catch (err) {
@@ -893,12 +888,13 @@ STEP 5 - PAYMENT PACKAGE
 
     <div className="grid gap-3 sm:grid-cols-2">
       {[
-        { value: "INR", label: "India", hint: "Fees in Indian Rupees (₹)" },
-        { value: "USD", label: "Outside India", hint: "Fees in US Dollars ($)" },
+        { value: "IN", label: "India", hint: "Razorpay payments in Indian Rupees (₹)" },
+        { value: "OTHER", label: "Outside India", hint: "PayPal payments in US Dollars ($)" },
       ].map((item) => (
         <button type="button" key={item.value}
-          onClick={() => setData({ ...data, currency: item.value })}
-          className={`rounded-xl border p-4 text-left ${data.currency === item.value ? "border-gold bg-gold-soft" : "border-border"}`}>
+          onClick={() => setData({ ...data, country: item.value })}
+          className={`rounded-xl border p-4 text-left ${data.country === item.value ? "border-gold bg-gold-soft" : "border-border"}`}>
+
           <div className="font-semibold">{item.label}</div>
           <div className="text-sm text-muted-foreground">{item.hint}</div>
         </button>
@@ -913,7 +909,8 @@ STEP 5 - PAYMENT PACKAGE
         { value: "annual", label: "Annual", months: "12 months" },
       ].map((plan) => {
         const classType = selectedGradeCourse?.classMode || "Individual";
-        const amount = selectedGradeCourse?.pricing?.[data.currency]?.[classType]?.[plan.value];
+        const currency = data.country === "IN" ? "INR" : "USD";
+        const amount = selectedGradeCourse?.pricing?.[currency]?.[classType]?.[plan.value];
         return (
           <button type="button" key={plan.value}
             onClick={() => setData({ ...data, planType: plan.value })}
@@ -924,7 +921,7 @@ STEP 5 - PAYMENT PACKAGE
             </div>
             <div className="text-xs text-muted-foreground">{plan.months}</div>
             <div className="mt-2 text-xl font-bold text-gold">
-              {amount != null ? `${data.currency === "USD" ? "$" : "₹"}${Number(amount).toLocaleString()}` : "Price not configured"}
+              {amount != null ? `${currency === "USD" ? "$" : "₹"}${Number(amount).toLocaleString()}` : "Price not configured"}
             </div>
             {plan.value === "quarterly" && <div className="text-xs text-muted-foreground">Approx. 5% saving</div>}
             {plan.value === "halfYearly" && <div className="text-xs text-muted-foreground">Approx. 10% saving</div>}

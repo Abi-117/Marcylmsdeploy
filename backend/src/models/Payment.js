@@ -7,6 +7,7 @@ const paymentSchema = new mongoose.Schema({
   amount: { type: Number, required: true },
   currency: { type: String, enum: ["INR", "USD"], default: "INR", required: true },
   paymentId: { type: String, default: "" },
+  webhookEventIds: { type: [String], default: [] },
   orderId: { type: String, default: "", index: true },
   status: { type: String, enum: ["Pending", "Paid", "Failed"], default: "Pending" },
   paidAt: Date,

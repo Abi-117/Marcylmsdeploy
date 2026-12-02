@@ -54,6 +54,7 @@ import StudentPayments from "./pages/student/Payments";
 import StudentCertificates from "./pages/student/Certificates";
 import ProfilePage from "./pages/ProfilePage";
 
+
 function NotFound() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">

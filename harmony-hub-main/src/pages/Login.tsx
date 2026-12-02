@@ -55,7 +55,7 @@ function Login() {
       }
 
       localStorage.setItem("token", data.token);
-      login(data.user);
+      login(data.user, data.token);
       alert("Student Login Success");
       navigate("/student");
     } catch (error) {
@@ -102,7 +102,7 @@ localStorage.setItem(
   data.user.role
 );
 
-login(data.user);
+login(data.user, data.token);
 
 alert("Teacher Login Success");
 
@@ -138,7 +138,7 @@ navigate("/teacher");
       }
 
       localStorage.setItem("token", data.token);
-      login(data.user);
+      login(data.user, data.token);
       alert("Admin Login Success");
       navigate("/admin");
     } catch (error) {

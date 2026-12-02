@@ -71,6 +71,13 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    // Country selected and confirmed during registration. Used to select gateway/currency.
+    country: {
+      type: String,
+      enum: ["IN", "OTHER"],
+      default: "IN",
+      required: true,
+    },
     levelHistory: [
   {
     course: {

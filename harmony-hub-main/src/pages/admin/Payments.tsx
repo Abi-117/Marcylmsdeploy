@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useAuth } from "@/store/auth";
 
 import {
   PageHeader,
@@ -57,13 +58,16 @@ const formatCurrency = (amount: number, currency = "INR") =>
   }).format(Number(amount) || 0);
 
 function AdminPayments() {
+  const token = useAuth((s) => s.token) || localStorage.getItem("token") || "";
   const [payments, setPayments] = useState<Payment[]>([]);
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("All");
 
   // FETCH PAYMENTS
   const fetchPayments = async () => {
     try {
-      const response = await fetch(`${API}/payments`);
+      const response = await fetch(`${API}/payments`, { headers: { Authorization: `Bearer ${token}` } });
 
       if (!response.ok) {
         throw new Error("Failed to fetch payments");
@@ -93,6 +97,18 @@ function AdminPayments() {
   const usdPayments = payments.filter(
     (p) => p.currency === "USD"
   );
+
+  const filteredPayments = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return payments.filter((p) => {
+      const matchesStatus = statusFilter === "All" || p.status?.toLowerCase() === statusFilter.toLowerCase();
+      const matchesSearch = !term || [
+        p.student?.name, p.level, p.course?.grade, p.paymentId, p.orderId,
+        p.paymentGateway, p.paymentCountry, p._id,
+      ].some((value) => String(value || "").toLowerCase().includes(term));
+      return matchesStatus && matchesSearch;
+    });
+  }, [payments, search, statusFilter]);
 
   // TOTAL BILLED
   const totalINR = inrPayments.reduce(
@@ -170,16 +186,36 @@ function AdminPayments() {
         />
       </div>
 
+      {/* SEARCH AND STATUS FILTER */}
+      <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+        <input
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Search student, course, payment ID..."
+          className="h-10 flex-1 rounded-md border border-input bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+        />
+        <select
+          value={statusFilter}
+          onChange={(event) => setStatusFilter(event.target.value)}
+          className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+        >
+          <option value="All">All statuses</option>
+          <option value="Paid">Paid</option>
+          <option value="Pending">Pending</option>
+          <option value="Failed">Failed</option>
+        </select>
+      </div>
+
       {/* PAYMENTS TABLE */}
-      <Card className="mt-6">
+      <Card className="mt-4">
         <CardContent className="p-0">
           {loading ? (
             <div className="p-10 text-center text-muted-foreground">
               Loading payments...
             </div>
-          ) : payments.length === 0 ? (
+          ) : filteredPayments.length === 0 ? (
             <div className="p-10 text-center text-muted-foreground">
-              No payments found.
+              No payments match this search or status filter.
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -201,7 +237,7 @@ function AdminPayments() {
                 </thead>
 
                 <tbody>
-                  {payments.map((p) => (
+                  {filteredPayments.map((p) => (
                     <tr
                       key={p._id}
                       className="border-b border-border last:border-0 hover:bg-muted/30"
@@ -277,11 +313,22 @@ function AdminPayments() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => {
-                            window.open(
-                              `${API}/payments/invoice/${p._id}`,
-                              "_blank"
-                            );
+                          onClick={async () => {
+                            try {
+                              const response = await fetch(`${API}/payments/invoice/${p._id}`, {
+                                headers: { Authorization: `Bearer ${token}` },
+                              });
+                              if (!response.ok) throw new Error("Invoice download failed");
+                              const blob = await response.blob();
+                              const url = URL.createObjectURL(blob);
+                              const link = document.createElement("a");
+                              link.href = url;
+                              link.download = `invoice-${p._id}.pdf`;
+                              link.click();
+                              window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                            } catch (error: any) {
+                              alert(error.message || "Unable to download invoice");
+                            }
                           }}
                         >
                           <Download className="h-3.5 w-3.5" />
