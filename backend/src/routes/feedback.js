@@ -77,6 +77,6 @@ router.get("/student/:studentId", protect, asyncHandler(async (req, res) => {
 router.use((err, _req, res, _next) => {
   console.error("FEEDBACK ROUTE ERROR:", err);
   res.status(500).json({ message: "Feedback request failed." });
-}));
+});
 
 export default router;
