@@ -39,9 +39,10 @@ function StudentProgress() {
   const countryCode = String(user?.country || "IN").toUpperCase();
   const currency = countryCode === "OTHER" ? "USD" : "INR";
   const classType = user?.classType === "Group" ? "Group" : "Individual";
-  const planType = PLAN_OPTIONS.some((p) => p.value === user?.planType)
-    ? user.planType
-    : "monthly";
+  const planType =
+  user?.subscription?.planType ||
+  user?.planType ||
+  "monthly";
 
   const money = (amount: any, code = currency) => {
     const n = Number(amount);
