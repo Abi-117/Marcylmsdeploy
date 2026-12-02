@@ -5,6 +5,27 @@ import { getPricingQuote } from "../utils/packagePricing.js";
 
 const router = express.Router();
 
+// Get pricing details for one course
+router.get("/courses/:courseId", async (req, res) => {
+  try {
+    const course = await Course.findById(req.params.courseId);
+
+    if (!course) {
+      return res.status(404).json({ message: "Course not found" });
+    }
+
+    return res.json({
+      success: true,
+      course,
+    });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
 router.get("/quote", async (req, res) => {
   try {
     const { courseId, currency, classType, planType } = req.query;

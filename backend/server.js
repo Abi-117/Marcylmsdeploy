@@ -30,6 +30,7 @@ import certificateRoutes from "./src/routes/certificate.routes.js";
 import notificationRoutes from "./src/routes/notificationRoutes.js";
 import profileRoutes from "./src/routes/profileRoutes.js";
 import timeSlotRoutes from "./src/routes/timeSlotRoutes.js";
+import pricingRoutes from "./src/routes/pricingRoutes.js";
 
 const app = express();
 
@@ -117,6 +118,7 @@ app.use("/api/certificates", certificateRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/profile", profileRoutes);
 app.use("/api/timeslots", timeSlotRoutes);
+app.use("/api/pricing", pricingRoutes);
 
 // static uploads
 app.use("/uploads", express.static("uploads"));
