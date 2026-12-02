@@ -24,6 +24,7 @@ import AdminBatches from "./pages/admin/Batches";
 import AdminClasses from "./pages/admin/Classes";
 import AdminPayments from "./pages/admin/Payments";
 import AdminCourses from "./pages/admin/Courses";
+import AdminFeeManagement from "./pages/admin/FeeManagement";
 import AdminFeedback from "./pages/admin/AdminFeedback";
 import AdminCertificates from "./pages/admin/AdminCertificates";
 import AdminEvents from "./pages/admin/Events";
@@ -103,6 +104,7 @@ export default function App() {
         <Route path="classes" element={<AdminClasses />} />
         <Route path="payments" element={<AdminPayments />} />
         <Route path="courses" element={<AdminCourses />} />
+        <Route path="fees" element={<AdminFeeManagement />} />
         <Route path="events" element={<AdminEvents />} />
         <Route path="reports" element={<AdminReports />} />
         <Route path="feedback" element={<AdminFeedback />} />

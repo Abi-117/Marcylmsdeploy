@@ -6,9 +6,6 @@ dotenv.config();
 
 import connectDB from "./src/config/db.js";
 
-console.log("ENV PATH TEST");
-console.log("EMAIL_USER =", process.env.EMAIL_USER);
-console.log("EMAIL_PASS =", process.env.EMAIL_PASS);
 
 import "./src/cron/paymentReminder.js";
 import "./src/cron/classReminder.js";

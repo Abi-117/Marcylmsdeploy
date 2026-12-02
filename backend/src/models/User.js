@@ -116,6 +116,24 @@ const userSchema = new mongoose.Schema(
       default: "Pending",
     },
 
+    subscription: {
+      planType: {
+        type: String,
+        enum: ["monthly", "quarterly", "halfYearly", "annual"],
+        default: "monthly",
+      },
+      status: {
+        type: String,
+        enum: ["inactive", "active", "expired"],
+        default: "inactive",
+      },
+      startDate: { type: Date, default: null },
+      validUntil: { type: Date, default: null },
+      currency: { type: String, enum: ["INR", "USD"], default: "INR" },
+      amountPaid: { type: Number, default: 0 },
+      lastPayment: { type: mongoose.Schema.Types.ObjectId, ref: "Payment", default: null },
+    },
+
     mode: {
       type: String,
       default: "Online",

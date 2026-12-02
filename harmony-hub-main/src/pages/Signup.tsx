@@ -19,6 +19,7 @@ const steps = [
   "Course",
   "Schedule",
   "Level",
+  "Package",
   "Profile",
 ];
 
@@ -77,8 +78,11 @@ function Signup() {
     toTime: "",
 
     selectedLevel: "",
+    selectedGrade: "",
 
     classType: "",
+    planType: "monthly",
+    currency: "INR",
   });
 
   // ===============================
@@ -147,7 +151,8 @@ function Signup() {
     (c: any) =>
       c.name === selectedCourse?.name &&
       c.classMode === selectedCourse?.classMode &&
-      c.mainLevel === data.selectedLevel
+      c.mainLevel === data.selectedLevel &&
+      c.grade === data.selectedGrade
   );
 
   // ===============================
@@ -187,10 +192,15 @@ function Signup() {
     }
 
     if (step === 3) {
-      if (!data.selectedLevel) {
-        alert("Please select level");
+      if (!data.selectedLevel || !data.selectedGrade) {
+        alert("Please select level and grade");
         return;
       }
+    }
+
+    if (step === 4 && !data.planType) {
+      alert("Please select a payment package");
+      return;
     }
 
     setStep((prev) =>
@@ -242,6 +252,8 @@ function Signup() {
             mode: data.mode,
 
             classType: selectedGradeCourse?.classMode,
+            planType: data.planType,
+            currency: data.currency,
 
             availableDays: data.availableDays,
 
@@ -818,6 +830,7 @@ STEP 4
             setData({
               ...data,
               selectedLevel: level,
+              selectedGrade: levelCourses[0]?.grade || "",
             })
           }
           className={`w-full rounded-2xl border p-5 text-left transition ${
@@ -840,7 +853,15 @@ STEP 4
             {levelCourses.map((course: any) => (
               <div
                 key={course._id}
-                className="rounded-xl border bg-muted/30 p-3"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setData({
+                    ...data,
+                    selectedLevel: level,
+                    selectedGrade: course.grade,
+                  });
+                }}
+                className={`cursor-pointer rounded-xl border p-3 ${data.selectedGrade === course.grade ? "border-gold bg-gold-soft" : "bg-muted/30"}`}
               >
                 <div className="font-semibold">
                   {course.grade}
@@ -859,14 +880,78 @@ STEP 4
 )}
 
 {/* =========================
-STEP 5
+STEP 5 - PAYMENT PACKAGE
 ========================= */}
 
 {step === 4 && (
+  <div className="space-y-6">
+    <div>
+      <div className="text-xs font-semibold uppercase tracking-wider text-gold">Step 5 of 6</div>
+      <h1 className="mt-2 font-display text-3xl">Choose Your Payment Package</h1>
+      <p className="mt-1 text-sm text-muted-foreground">Select your billing region and payment duration.</p>
+    </div>
+
+    <div className="grid gap-3 sm:grid-cols-2">
+      {[
+        { value: "INR", label: "India", hint: "Fees in Indian Rupees (₹)" },
+        { value: "USD", label: "Outside India", hint: "Fees in US Dollars ($)" },
+      ].map((item) => (
+        <button type="button" key={item.value}
+          onClick={() => setData({ ...data, currency: item.value })}
+          className={`rounded-xl border p-4 text-left ${data.currency === item.value ? "border-gold bg-gold-soft" : "border-border"}`}>
+          <div className="font-semibold">{item.label}</div>
+          <div className="text-sm text-muted-foreground">{item.hint}</div>
+        </button>
+      ))}
+    </div>
+
+    <div className="grid gap-3 sm:grid-cols-2">
+      {[
+        { value: "monthly", label: "Monthly", months: "1 month" },
+        { value: "quarterly", label: "Quarterly", months: "3 months" },
+        { value: "halfYearly", label: "Half-Yearly", months: "6 months" },
+        { value: "annual", label: "Annual", months: "12 months" },
+      ].map((plan) => {
+        const classType = selectedGradeCourse?.classMode || "Individual";
+        const amount = selectedGradeCourse?.pricing?.[data.currency]?.[classType]?.[plan.value];
+        return (
+          <button type="button" key={plan.value}
+            onClick={() => setData({ ...data, planType: plan.value })}
+            className={`rounded-xl border p-4 text-left ${data.planType === plan.value ? "border-gold bg-gold-soft" : "border-border"}`}>
+            <div className="flex items-center justify-between">
+              <span className="font-semibold">{plan.label}</span>
+              {data.planType === plan.value && <Check className="h-4 w-4 text-gold" />}
+            </div>
+            <div className="text-xs text-muted-foreground">{plan.months}</div>
+            <div className="mt-2 text-xl font-bold text-gold">
+              {amount != null ? `${data.currency === "USD" ? "$" : "₹"}${Number(amount).toLocaleString()}` : "Price not configured"}
+            </div>
+            {plan.value === "quarterly" && <div className="text-xs text-muted-foreground">Approx. 5% saving</div>}
+            {plan.value === "halfYearly" && <div className="text-xs text-muted-foreground">Approx. 10% saving</div>}
+            {plan.value === "annual" && <div className="text-xs text-muted-foreground">See 2027 fee schedule benefits</div>}
+          </button>
+        );
+      })}
+    </div>
+    <div className="rounded-xl bg-muted p-4 text-sm">
+      <div><strong>Course:</strong> {selectedGradeCourse?.name}</div>
+      <div><strong>Grade:</strong> {selectedGradeCourse?.grade}</div>
+      <div><strong>Class:</strong> {selectedGradeCourse?.classMode}</div>
+      <div><strong>Selected plan:</strong> {data.planType}</div>
+      <p className="mt-2 text-muted-foreground">Term package fees are read from the 2027 fee schedule and verified again by the backend before payment.</p>
+    </div>
+  </div>
+)}
+
+{/* =========================
+STEP 6 - PROFILE
+========================= */}
+
+{step === 5 && (
   <div className="space-y-6 text-center">
     <div>
       <div className="text-xs font-semibold uppercase tracking-wider text-gold">
-        Step 5 of 5
+        Step 6 of 6
       </div>
 
       <h1 className="mt-2 font-display text-3xl">

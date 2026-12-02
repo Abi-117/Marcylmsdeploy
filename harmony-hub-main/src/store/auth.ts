@@ -26,6 +26,13 @@ export interface User {
   paymentStatus?: string;
 
   selectedLevel?: string;
+  classType?: "Individual" | "Group";
+  subscription?: {
+    planType?: "monthly" | "quarterly" | "halfYearly" | "annual";
+    status?: "inactive" | "active" | "expired";
+    currency?: "INR" | "USD";
+    validUntil?: string | null;
+  };
 }
 
 

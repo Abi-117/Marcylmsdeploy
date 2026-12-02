@@ -34,6 +34,10 @@ type Payment = {
   paymentId: string;
   paymentGateway?: string;
   paymentCountry?: string;
+  planType?: string;
+  durationMonths?: number;
+  validUntil?: string;
+  classType?: string;
   student?: {
     name?: string;
   };
@@ -185,6 +189,8 @@ function AdminPayments() {
                     <th className="px-5 py-3">Invoice</th>
                     <th className="px-5 py-3">Student</th>
                     <th className="px-5 py-3">Level</th>
+                    <th className="px-5 py-3">Package</th>
+                    <th className="px-5 py-3">Class</th>
                     <th className="px-5 py-3">Amount</th>
                     <th className="px-5 py-3">Status</th>
                     <th className="px-5 py-3">Date</th>
@@ -210,6 +216,14 @@ function AdminPayments() {
 
                       <td className="px-5 py-3.5">
                         {p.level || p.course?.grade || "-"}
+                      </td>
+
+                      <td className="px-5 py-3.5">
+                        {p.planType ? `${p.planType} (${p.durationMonths || 1}m)` : "Legacy"}
+                      </td>
+
+                      <td className="px-5 py-3.5">
+                        {p.classType || "-"}
                       </td>
 
                       <td className="px-5 py-3.5 font-medium">

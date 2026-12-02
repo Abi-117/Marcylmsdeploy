@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import axios from "axios";
 import { format } from "date-fns";
@@ -28,6 +27,10 @@ type Payment = {
   paymentId: string;
   orderId: string;
   createdAt: string;
+  planType?: string;
+  durationMonths?: number;
+  validUntil?: string;
+  classType?: string;
 
   course?: {
     name: string;
@@ -57,6 +60,71 @@ function PaymentHistory() {
 
   const [payments, setPayments] = useState<Payment[]>([]);
   const [loading, setLoading] = useState(true);
+  const [paying, setPaying] = useState(false);
+
+  const startPackagePayment = async () => {
+    if (!user?._id || !user.course) {
+      alert("Your course registration is missing. Please contact the academy.");
+      return;
+    }
+    const currency = user.subscription?.currency || "INR";
+    const planType = user.subscription?.planType || "monthly";
+    const classType = user.classType || "Individual";
+    setPaying(true);
+    try {
+      const endpoint = currency === "USD"
+        ? `${API}/payments/paypal/create-package-order`
+        : `${API}/payments/create-package-order`;
+      const response = await axios.post(endpoint, {
+        userId: user._id,
+        courseId: user.course,
+        classType,
+        planType,
+      });
+      const result = response.data;
+
+      if (currency === "USD") {
+        if (!result.approvalUrl) throw new Error("PayPal approval URL missing");
+        window.location.href = result.approvalUrl;
+        return;
+      }
+
+      const loadRazorpay = () => new Promise<boolean>((resolve) => {
+        if ((window as any).Razorpay) return resolve(true);
+        const script = document.createElement("script");
+        script.src = "https://checkout.razorpay.com/v1/checkout.js";
+        script.onload = () => resolve(true);
+        script.onerror = () => resolve(false);
+        document.body.appendChild(script);
+      });
+      if (!(await loadRazorpay())) throw new Error("Unable to load Razorpay checkout");
+
+      const checkout = new (window as any).Razorpay({
+        key: result.razorpayKey,
+        amount: result.order.amount,
+        currency: result.order.currency,
+        name: "Marcys Academy",
+        description: `${result.quote.courseName} - ${result.quote.planType}`,
+        order_id: result.order.id,
+        handler: async (paymentResponse: any) => {
+          try {
+            await axios.post(`${API}/payments/verify-package`, paymentResponse);
+            alert("Payment successful. Your package is now active.");
+            window.location.reload();
+          } catch (error: any) {
+            alert(error.response?.data?.message || "Payment verification failed");
+          }
+        },
+        prefill: { name: user.name, email: user.email, contact: user.phone || "" },
+        theme: { color: "#C49A45" },
+      });
+      checkout.open();
+    } catch (error: any) {
+      alert(error.response?.data?.message || error.message || "Unable to start payment");
+    } finally {
+      setPaying(false);
+    }
+  };
 
   // FETCH PAYMENTS
   useEffect(() => {
@@ -74,8 +142,17 @@ function PaymentHistory() {
       }
     };
 
-    if (user?._id) {
-      fetchPayments();
+    if (user?._id) fetchPayments();
+
+    const paypalOrderId = new URLSearchParams(window.location.search).get("token");
+    if (paypalOrderId) {
+      axios.post(`${API}/payments/paypal/capture-package-order`, { orderId: paypalOrderId })
+        .then(() => {
+          window.history.replaceState({}, document.title, window.location.pathname);
+          alert("PayPal payment successful. Your package is now active.");
+          window.location.reload();
+        })
+        .catch((error) => alert(error.response?.data?.message || "PayPal payment capture failed"));
     }
   }, [user?._id]);
 
@@ -94,6 +171,23 @@ function PaymentHistory() {
         title="Payment History"
         subtitle="All your transactions"
       />
+
+      {(user?.subscription?.status !== "active" ||
+        (user?.subscription?.validUntil && new Date(user.subscription.validUntil).getTime() <= Date.now())) && (
+        <Card className="mb-6 border-gold/30">
+          <CardContent className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <div className="font-semibold">Complete your selected package payment</div>
+              <div className="text-sm text-muted-foreground">
+                {user?.subscription?.planType || "monthly"} · {user?.subscription?.currency || "INR"} · {user?.classType || "Individual"}
+              </div>
+            </div>
+            <Button onClick={startPackagePayment} disabled={paying}>
+              {paying ? "Preparing payment..." : "Pay Now"}
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       {payments.length === 0 ? (
         <div className="rounded-xl border p-6 text-muted-foreground">
@@ -136,6 +230,14 @@ function PaymentHistory() {
                 <div className="text-sm text-muted-foreground">
                   {p.course?.name}
                 </div>
+
+                {p.planType && (
+                  <div className="mt-3 text-sm text-muted-foreground">
+                    <div>Plan: <strong className="text-foreground">{p.planType}</strong> · {p.durationMonths || 1} month(s)</div>
+                    {p.classType && <div>Class: {p.classType}</div>}
+                    {p.validUntil && <div>Valid until: {format(new Date(p.validUntil), "dd MMM yyyy")}</div>}
+                  </div>
+                )}
 
                 {/* AMOUNT */}
                 <div className="mt-4 text-2xl font-bold">

@@ -32,6 +32,7 @@ const navByRole: Record<Role, any[]> = {
     { to: "/admin/classes", label: "Online Classes", icon: Video },
     { to: "/admin/payments", label: "Payments", icon: Wallet },
     { to: "/admin/courses", label: "Courses", icon: BookOpen },
+    { to: "/admin/fees", label: "Fee Management", icon: Wallet },
     { to: "/admin/certificates", label: "Certificates", icon: Award },
     { to: "/admin/feedback", label: "Feedback", icon: BarChart3 },
 //     {to: "/admin/mail-logs", label: "Mail Logs",

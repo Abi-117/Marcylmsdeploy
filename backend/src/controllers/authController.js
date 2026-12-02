@@ -33,6 +33,8 @@ export const register = async (req, res) => {
       address,
       image,
       classType,
+      planType,
+      currency,
       subject,
       experience,
       customExperience,
@@ -297,6 +299,12 @@ export const register = async (req, res) => {
 
       classType,
 
+      subscription: {
+        planType: ["monthly", "quarterly", "halfYearly", "annual"].includes(planType) ? planType : "monthly",
+        status: "inactive",
+        currency: currency === "USD" ? "USD" : "INR",
+      },
+
       subject,
 
       experience,
@@ -349,11 +357,18 @@ export const register = async (req, res) => {
     // RESPONSE
     // =========================
 
-    return res.status(201).json({
-      message:
-        "Register Success",
+    const token = jwt.sign(
+      { id: user._id, role: user.role },
+      process.env.JWT_SECRET,
+      { expiresIn: "7d" }
+    );
+    const safeUser = user.toObject();
+    delete safeUser.password;
 
-      user,
+    return res.status(201).json({
+      message: "Register Success",
+      token,
+      user: safeUser,
 
       group: assignedGroup
         ? {
@@ -423,10 +438,13 @@ export const login = async (req, res) => {
       }
     );
 
+    const safeUser = user.toObject();
+    delete safeUser.password;
+
     res.json({
       message: "Login Success",
       token,
-      user,
+      user: safeUser,
     });
   } catch (error) {
     res.status(500).json({
