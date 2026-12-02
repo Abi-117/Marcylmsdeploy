@@ -93,6 +93,7 @@ function AdminStudents() {
     batch: "",
     classType: "Individual",
     groupName: "",
+    planType: "monthly",
   });
 
   // =========================
@@ -613,6 +614,23 @@ function AdminStudents() {
   </option>
 </select>
 
+{/* PACKAGE TYPE */}
+<select
+  value={formData.planType}
+  onChange={(e) =>
+    setFormData({
+      ...formData,
+      planType: e.target.value,
+    })
+  }
+  className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+>
+  <option value="monthly">Monthly</option>
+  <option value="quarterly">Quarterly</option>
+  <option value="halfYearly">Half-Yearly</option>
+  <option value="annual">Annual</option>
+</select>
+
 {/* GROUP NAME */}
 
 {formData.classType === "Group" && (
@@ -700,6 +718,9 @@ function AdminStudents() {
 </th>
 
 <th className="px-5 py-3">
+  Package
+</th>
+<th className="px-5 py-3">
   Group
 </th>
 
@@ -722,7 +743,7 @@ function AdminStudents() {
                   <tr>
 
                     <td
-                      colSpan={8}
+                      colSpan={9}
                       className="px-5 py-10 text-center text-muted-foreground"
                     >
                       Loading students...
@@ -735,7 +756,7 @@ function AdminStudents() {
                   <tr>
 
                     <td
-                      colSpan={8}
+                      colSpan={9}
                       className="px-5 py-10 text-center text-muted-foreground"
                     >
                       No students found
@@ -827,6 +848,18 @@ function AdminStudents() {
     }`}
   >
     {s.classType || "Individual"}
+  </span>
+</td>
+
+{/* PACKAGE TYPE */}
+<td className="px-5 py-4">
+  <span className="rounded-full bg-purple-100 px-3 py-1 text-xs font-semibold text-purple-700">
+    {({
+      monthly: "Monthly",
+      quarterly: "Quarterly",
+      halfYearly: "Half-Yearly",
+      annual: "Annual",
+    } as any)[s.subscription?.planType || s.planType || "monthly"] || "Monthly"}
   </span>
 </td>
 
@@ -980,6 +1013,18 @@ function AdminStudents() {
     {selectedStudent.classType === "Group"
       ? selectedStudent.groupName || "-"
       : "-"}
+  </p>
+</div>
+
+<div>
+  <p className="text-xs text-muted-foreground">Package Type</p>
+  <p className="font-medium">
+    {({
+      monthly: "Monthly",
+      quarterly: "Quarterly",
+      halfYearly: "Half-Yearly",
+      annual: "Annual",
+    } as any)[selectedStudent.subscription?.planType || selectedStudent.planType || "monthly"] || "Monthly"}
   </p>
 </div>
 
