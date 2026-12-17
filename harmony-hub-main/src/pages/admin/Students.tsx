@@ -174,88 +174,86 @@ function AdminStudents() {
   // ADD STUDENT
   // =========================
 
-  const addStudent = async () => {
-
-    try {
-
-      if (
-        !formData.name ||
-        !formData.email ||
-        !formData.phone
-      ) {
-
-        alert(
-          "Fill all required fields"
-        );
-
-        return;
-      }
-
-      const response = await fetch(
-        "https://marcylmsdeploy-2.onrender.com/api/admin/students",
-        {
-          method: "POST",
-
-          headers: {
-            "Content-Type":
-              "application/json",
-          },
-
-          body: JSON.stringify({
-  ...formData,
-  role: "student",
-
-  // Keep current level in both fields
-  level: formData.level,
-  selectedLevel: formData.level,
-
-  // Group data
-  classType: formData.classType,
-  groupName:
-    formData.classType === "Group"
-      ? formData.groupName
-      : "",
-}),
-        }
-      );
-
-      const data =
-        await response.json();
-
-      if (!response.ok) {
-
-        alert(data.message);
-
-        return;
-      }
-
-      alert(
-        "Student Added Successfully"
-      );
-
-      setOpen(false);
-
-      setFormData({
-  name: "",
-  email: "",
-  phone: "",
-  course: "",
-  level: "",
-  batch: "",
-  classType: "Individual",
-  groupName: "",
-});
-
-      fetchStudents();
-
-    } catch (error) {
-
-      console.log(error);
-
-      alert("Something went wrong");
-
+  
+const addStudent = async () => {
+  try {
+    if (
+      !formData.name.trim() ||
+      !formData.email.trim() ||
+      !formData.phone.trim() ||
+      !formData.course ||
+      !formData.level ||
+      !formData.batch
+    ) {
+      alert("Please fill all required fields");
+      return;
     }
-  };
+
+    if (
+      formData.classType === "Group" &&
+      !formData.groupName.trim()
+    ) {
+      alert("Please enter Group Name");
+      return;
+    }
+
+    const response = await fetch(
+      "https://marcylmsdeploy-2.onrender.com/api/admin/students",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          name: formData.name.trim(),
+          email: formData.email.trim().toLowerCase(),
+          phone: formData.phone.trim(),
+          course: formData.course,
+          level: formData.level,
+          selectedLevel: formData.level,
+          grade: formData.grade || "",
+          batch: formData.batch,
+          classType: formData.classType,
+          groupName:
+            formData.classType === "Group"
+              ? formData.groupName.trim()
+              : "",
+          planType: formData.planType,
+        }),
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      alert(data.message || "Student creation failed");
+      return;
+    }
+
+    alert("Student Added Successfully");
+
+    setOpen(false);
+
+    setFormData({
+      name: "",
+      email: "",
+      phone: "",
+      course: "",
+      level: "",
+      batch: "",
+      classType: "Individual",
+      groupName: "",
+      planType: "monthly",
+    });
+
+    await fetchStudents();
+
+  } catch (error) {
+    console.error("ADD STUDENT ERROR:", error);
+    alert("Something went wrong");
+  }
+};
+
 
   // =========================
   // GET COURSE NAME

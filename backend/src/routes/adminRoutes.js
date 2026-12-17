@@ -327,68 +327,123 @@ router.get("/students", async (req, res) => {
 
 
 // ADD OFFLINE STUDENT
+
+// ADD STUDENT
 router.post("/students", async (req, res) => {
-
   try {
-
     const {
       name,
       email,
       phone,
       course,
       level,
+      selectedLevel,
+      grade,
       batch,
+      classType,
+      groupName,
+      planType,
     } = req.body;
 
-    const existingUser =
-      await User.findOne({
-        email,
-      });
-
-    if (existingUser) {
-
+    // Required field validation
+    if (!name || !email || !phone || !course || !level) {
       return res.status(400).json({
-        message: "Email already exists",
+        message: "Please fill all required student details.",
       });
-
     }
 
-    const selectedCourse =
-      await Course.findOne({
-        name: course,
+    // Group name validation
+    if (classType === "Group" && !String(groupName || "").trim()) {
+      return res.status(400).json({
+        message: "Please enter a Group Name.",
       });
+    }
 
+    // Check existing email
+    const existingUser = await User.findOne({
+      email: email.trim().toLowerCase(),
+    });
+
+    if (existingUser) {
+      return res.status(400).json({
+        message: "Email already exists.",
+      });
+    }
+
+    // Find selected course
+    const selectedCourse = await Course.findOne({
+      name: course,
+    });
+
+    if (!selectedCourse) {
+      return res.status(400).json({
+        message: "Selected course not found.",
+      });
+    }
+
+    // Validate subscription plan
+    const allowedPlans = [
+      "monthly",
+      "quarterly",
+      "halfYearly",
+      "annual",
+    ];
+
+    const selectedPlan = allowedPlans.includes(planType)
+      ? planType
+      : "monthly";
+
+    // Hash default password
+    const hashedPassword = await bcrypt.hash("student123", 10);
+
+    // Create student
     const user = await User.create({
-
-      name,
-      email,
-      phone,
-
+      name: name.trim(),
+      email: email.trim().toLowerCase(),
+      phone: phone.trim(),
+      password: hashedPassword,
       role: "student",
 
-      password: "offline123",
-
-      course:
-        selectedCourse?._id,
+      course: selectedCourse._id,
 
       level,
+      selectedLevel: selectedLevel || level,
+      grade: grade || selectedCourse.grade || "",
+      batch: batch || "",
 
-      batch,
+      classType: classType === "Group" ? "Group" : "Individual",
 
+      groupName:
+        classType === "Group"
+          ? String(groupName || "").trim()
+          : "",
+
+      subscription: {
+        planType: selectedPlan,
+        status: "inactive",
+        currency: "INR",
+        amountPaid: 0,
+      },
     });
 
-    res.status(201).json(user);
+    const populatedUser = await User.findById(user._id)
+      .populate("course")
+      .select("-password");
+
+    return res.status(201).json({
+      success: true,
+      message: "Student added successfully.",
+      student: populatedUser,
+    });
 
   } catch (error) {
+    console.error("Add Student Error:", error);
 
-    console.log(error);
-
-    res.status(500).json({
-      message: "Server Error",
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Server Error",
     });
-
   }
-
 });
 
 router.get("/teachers", async (req, res) => {
