@@ -174,6 +174,7 @@ router.put("/profile", async (req, res) => {
   }
 });
 
+
 router.put(
   "/upload-profile-image",
   upload.single("image"),
@@ -181,33 +182,53 @@ router.put(
     try {
       const token = req.headers.authorization;
 
+      if (!token) {
+        return res.status(401).json({
+          message: "Authentication token missing",
+        });
+      }
+
       const decoded = jwt.verify(
         token,
         process.env.JWT_SECRET
       );
 
-      const updatedUser =
-        await User.findByIdAndUpdate(
-          decoded.id,
-          {
-            profileImage: req.file.path,
-          },
-          { new: true }
-        ).select("-password");
+      if (!req.file) {
+        return res.status(400).json({
+          message: "Please select an image",
+        });
+      }
 
-      res.json(updatedUser);
+      const updatedUser = await User.findByIdAndUpdate(
+        decoded.id,
+        {
+          profileImage: req.file.path,
+        },
+        { new: true, runValidators: true }
+      ).select("-password");
 
-    } catch (err) {
+      if (!updatedUser) {
+        return res.status(404).json({
+          message: "User not found",
+        });
+      }
 
-      console.log(err);
-
-      res.status(500).json({
-        message: err.message,
+      res.json({
+        success: true,
+        message: "Profile image updated successfully",
+        user: updatedUser,
       });
 
+    } catch (err) {
+      console.error("PROFILE IMAGE UPLOAD ERROR:", err);
+
+      res.status(500).json({
+        message: err.message || "Image upload failed",
+      });
     }
   }
 );
+
 
 
 export default router;

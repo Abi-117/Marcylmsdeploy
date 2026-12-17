@@ -80,33 +80,57 @@ export default function ProfilePage() {
   // =========================
   // UPLOAD IMAGE
   // =========================
-  const uploadImage = async () => {
-    if (!image) return;
+ 
+const uploadImage = async () => {
+  if (!image) {
+    alert("Please select an image");
+    return;
+  }
 
-    try {
-      const formData = new FormData();
-      formData.append("image", image);
+  try {
+    const formData = new FormData();
+    formData.append("image", image);
 
-      const res = await axios.put(
-        "https://marcylmsdeploy-2.onrender.com/api/users/upload-profile-image",
-        formData,
-        {
-          headers: {
-            Authorization: token,
-            "Content-Type": "multipart/form-data",
-          },
-        }
-      );
+    const res = await axios.put(
+      "https://marcylmsdeploy-2.onrender.com/api/users/upload-profile-image",
+      formData,
+      {
+        headers: {
+          Authorization: token,
+        },
+      }
+    );
 
-      setProfile(res.data);
-      setImage(null);
-      setPreview("");
+    console.log("IMAGE UPLOAD RESPONSE:", res.data);
 
-      alert("Profile image updated");
-    } catch (err) {
-      console.log("UPLOAD ERROR:", err);
-    }
-  };
+    // Support both direct user response and { user: ... } response
+    const updatedProfile = res.data.user || res.data;
+
+    setProfile((prev) => ({
+      ...prev!,
+      ...updatedProfile,
+    }));
+
+    setForm((prev) => ({
+      ...prev,
+      ...updatedProfile,
+    }));
+
+    setImage(null);
+    setPreview("");
+
+    alert("Profile image updated successfully");
+
+  } catch (err: any) {
+    console.error("UPLOAD ERROR:", err.response?.data || err);
+
+    alert(
+      err.response?.data?.message ||
+      "Profile image upload failed. Please try again."
+    );
+  }
+};
+
 
   // =========================
   // UPDATE PROFILE
