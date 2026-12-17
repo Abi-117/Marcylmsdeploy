@@ -1,3 +1,4 @@
+
 import {
   Dialog,
   DialogContent,
@@ -19,40 +20,62 @@ function NewAssignmentButton({ onRefresh }: any) {
   const [students, setStudents] = useState<any[]>([]);
   const [selectedStudents, setSelectedStudents] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
+  const [fetchingStudents, setFetchingStudents] = useState(false);
+
+  // =========================
+  // GET AUTH TOKEN
+  // =========================
+  const getAuth = () => {
+    const authData = JSON.parse(
+      localStorage.getItem("ms-auth") || "{}"
+    );
+
+    const token =
+      authData?.state?.token ||
+      authData?.token ||
+      authData?.state?.user?.token ||
+      localStorage.getItem("token");
+
+    if (!token) {
+      throw new Error("Authentication token missing. Please login again.");
+    }
+
+    return {
+      Authorization: `Bearer ${token}`,
+    };
+  };
 
   // =========================
   // FETCH STUDENTS
   // =========================
+  const fetchStudents = async () => {
+    try {
+      setFetchingStudents(true);
 
-const fetchStudents = async () => {
-  try {
-    const token = localStorage.getItem("token");
+      const headers = getAuth();
 
-    if (!token) {
-      alert("Please login again");
-      return;
+      const res = await axios.get(
+        `${API}/assignments/admin/students`,
+        { headers }
+      );
+
+      setStudents(Array.isArray(res.data) ? res.data : []);
+    } catch (err: any) {
+      console.error(
+        "FETCH STUDENTS ERROR:",
+        err.response?.status,
+        err.response?.data || err.message
+      );
+
+      alert(
+        err.response?.data?.message ||
+        err.message ||
+        "Unable to load students"
+      );
+    } finally {
+      setFetchingStudents(false);
     }
-
-    const res = await axios.get(
-      `${API}/assignments/admin/students`,
-      {
-        headers: {
-          Authorization: token,
-        },
-      }
-    );
-
-    setStudents(res.data || []);
-
-  } catch (err: any) {
-    console.error(
-      "FETCH STUDENTS ERROR:",
-      err.response?.status,
-      err.response?.data || err
-    );
-  }
-};
-
+  };
 
   useEffect(() => {
     fetchStudents();
@@ -70,72 +93,67 @@ const fetchStudents = async () => {
   };
 
   // =========================
-  // CREATE
+  // CREATE ASSIGNMENT
   // =========================
-const createAssignment = async () => {
+  const createAssignment = async () => {
+    if (loading) return;
 
-  if (loading) return;
-
-  try {
-
-    if (
-      !title ||
-      selectedStudents.length === 0
-    ) {
-      return alert("Fill all fields");
+    if (!title.trim()) {
+      alert("Please enter assignment title");
+      return;
     }
 
-    setLoading(true);
+    if (selectedStudents.length === 0) {
+      alert("Please select at least one student");
+      return;
+    }
 
-    const authData = JSON.parse(
-      localStorage.getItem("ms-auth") || "{}"
-    );
+    try {
+      setLoading(true);
 
-    const teacher =
-      authData?.state?.user;
+      const headers = getAuth();
 
-    await axios.post(
-      `${API}/assignments/create`,
-      {
-        title,
+      const response = await axios.post(
+        `${API}/assignments/create`,
+        {
+          title: title.trim(),
+          due,
+          studentIds: selectedStudents,
+        },
+        { headers }
+      );
 
-        due,
+      alert(
+        response.data?.message ||
+        "Assignment created successfully"
+      );
 
-        studentIds:
-          selectedStudents,
+      setTitle("");
+      setDue("");
+      setSelectedStudents([]);
 
-        teacherId:
-          teacher?._id || teacher?.id,
+      await fetchStudents();
+      onRefresh?.();
+    } catch (err: any) {
+      console.error(
+        "CREATE ASSIGNMENT ERROR:",
+        err.response?.status,
+        err.response?.data || err.message
+      );
 
-        teacherName:
-          teacher?.name,
-      }
-    );
+      alert(
+        err.response?.data?.message ||
+        err.message ||
+        "Create failed"
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
 
-    alert(
-      "Assignment created successfully"
-    );
-
-    setTitle("");
-    setDue("");
-    setSelectedStudents([]);
-
-    onRefresh?.();
-
-  } catch (err) {
-
-    console.log(err);
-
-    alert("Create failed");
-
-  } finally {
-
-    setLoading(false);
-
-  }
-
-};
-
+  // =========================
+  // UI
+  // =========================
   return (
     <Dialog>
       <DialogTrigger asChild>
@@ -150,32 +168,52 @@ const createAssignment = async () => {
         </DialogHeader>
 
         <div className="space-y-3">
-
           {/* TITLE */}
           <Input
-            placeholder="Title"
+            placeholder="Assignment Title"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />
 
-          {/* STUDENTS MULTI SELECT */}
+          {/* STUDENTS */}
           <div className="border rounded-md p-3 max-h-48 overflow-y-auto">
-            {students.map((s) => (
-              <label
-                key={s._id}
-                className="flex items-center gap-2 py-1 cursor-pointer"
-              >
-                <input
-                  type="checkbox"
-                  checked={selectedStudents.includes(s._id)}
-                  onChange={() => toggleStudent(s._id)}
-                />
-                {s.name}
-              </label>
-            ))}
+            <h3 className="text-sm font-medium mb-2">
+              Select Students
+            </h3>
+
+            {fetchingStudents ? (
+              <p className="text-sm text-muted-foreground">
+                Loading students...
+              </p>
+            ) : students.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No students found
+              </p>
+            ) : (
+              students.map((s) => (
+                <label
+                  key={s._id}
+                  className="flex items-center gap-2 py-2 cursor-pointer"
+                >
+                  <input
+                    type="checkbox"
+                    checked={selectedStudents.includes(s._id)}
+                    onChange={() => toggleStudent(s._id)}
+                  />
+
+                  <span className="text-sm">
+                    {s.name}
+                  </span>
+                </label>
+              ))
+            )}
           </div>
 
-          {/* DUE */}
+          <p className="text-xs text-muted-foreground">
+            Selected students: {selectedStudents.length}
+          </p>
+
+          {/* DUE DATE */}
           <Input
             type="date"
             value={due}
@@ -183,7 +221,15 @@ const createAssignment = async () => {
           />
 
           {/* SUBMIT */}
-          <Button onClick={createAssignment} disabled={loading}>
+          <Button
+            onClick={createAssignment}
+            disabled={
+              loading ||
+              fetchingStudents ||
+              students.length === 0
+            }
+            className="w-full"
+          >
             {loading ? "Creating..." : "Create Assignment"}
           </Button>
         </div>
