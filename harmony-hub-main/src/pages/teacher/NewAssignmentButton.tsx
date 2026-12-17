@@ -23,29 +23,36 @@ function NewAssignmentButton({ onRefresh }: any) {
   // =========================
   // FETCH STUDENTS
   // =========================
-  const fetchStudents = async () => {
+
+const fetchStudents = async () => {
   try {
+    const token = localStorage.getItem("token");
 
-    const authData = JSON.parse(
-      localStorage.getItem("ms-auth") || "{}"
-    );
-
-    const teacher = authData?.state?.user;
-
-    const teacherId = teacher?._id || teacher?.id;
+    if (!token) {
+      alert("Please login again");
+      return;
+    }
 
     const res = await axios.get(
-      `${API}/admin/teacher/${teacherId}/students`
+      `${API}/assignments/admin/students`,
+      {
+        headers: {
+          Authorization: token,
+        },
+      }
     );
 
     setStudents(res.data || []);
 
-  } catch (err) {
-
-    console.log(err);
-
+  } catch (err: any) {
+    console.error(
+      "FETCH STUDENTS ERROR:",
+      err.response?.status,
+      err.response?.data || err
+    );
   }
 };
+
 
   useEffect(() => {
     fetchStudents();

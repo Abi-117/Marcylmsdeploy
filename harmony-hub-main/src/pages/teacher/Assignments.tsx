@@ -1,9 +1,9 @@
+
 import { useEffect, useState } from "react";
 import axios from "axios";
 
 import AssignmentReviewPanel from "./AssignmentReviewPanel";
 import NewAssignmentButton from "./NewAssignmentButton";
-
 
 import { PageHeader } from "@/components/dashboard/Primitives";
 import { Card, CardContent } from "@/components/ui/card";
@@ -35,18 +35,28 @@ type Assignment = {
 };
 
 export default function TeacherAssignments() {
-
   // ================= AUTH =================
-  const authData = JSON.parse(localStorage.getItem("ms-auth") || "{}");
+  const authData = JSON.parse(
+    localStorage.getItem("ms-auth") || "{}"
+  );
+
   const teacher = authData?.state?.user;
   const teacherId = teacher?._id || teacher?.id;
+
+  const token =
+    authData?.state?.token ||
+    authData?.token ||
+    teacher?.token;
+
+  const authHeaders = {
+    Authorization: token ? `Bearer ${token}` : "",
+  };
 
   // ================= STATE =================
   const [tasks, setTasks] = useState<Assignment[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("all");
 
-  // ✅ FIXED: per assignment + student
   const [reviewTarget, setReviewTarget] = useState<{
     assignmentId: string | null;
     studentId: string | null;
@@ -57,13 +67,19 @@ export default function TeacherAssignments() {
 
   // ================= FETCH =================
   const fetchTasks = async () => {
-    try {
-      if (!teacherId) return;
+    if (!teacherId || !token) {
+      setTasks([]);
+      setLoading(false);
+      console.error("Teacher ID or authentication token is missing.");
+      return;
+    }
 
+    try {
       setLoading(true);
 
       const res = await axios.get(
-        `${API}/assignments/teacher/${teacherId}`
+        `${API}/assignments/teacher/${teacherId}`,
+        { headers: authHeaders }
       );
 
       const unique = res.data.filter(
@@ -72,8 +88,11 @@ export default function TeacherAssignments() {
       );
 
       setTasks(unique);
-    } catch (err) {
-      console.log(err);
+    } catch (err: any) {
+      console.error(
+        "Fetch assignments error:",
+        err.response?.data || err.message
+      );
       setTasks([]);
     } finally {
       setLoading(false);
@@ -81,22 +100,38 @@ export default function TeacherAssignments() {
   };
 
   useEffect(() => {
-    if (teacherId) fetchTasks();
-  }, [teacherId]);
+    fetchTasks();
+  }, [teacherId, token]);
 
   // ================= STATUS UPDATE =================
   const updateStatus = async (id: string, status: string) => {
+    if (!token) {
+      alert("Authentication token missing. Please login again.");
+      return;
+    }
+
     try {
-      await axios.put(`${API}/assignments/status/${id}`, { status });
+      await axios.put(
+        `${API}/assignments/status/${id}`,
+        { status },
+        { headers: authHeaders }
+      );
 
       setTasks((prev) =>
         prev.map((t) =>
-          t._id === id ? { ...t, status: status as Assignment["status"] } : t
+          t._id === id
+            ? { ...t, status: status as Assignment["status"] }
+            : t
         )
       );
-    } catch (err) {
-      console.log(err);
-      alert("Failed to update status");
+    } catch (err: any) {
+      console.error(
+        "Update status error:",
+        err.response?.data || err.message
+      );
+      alert(
+        err.response?.data?.message || "Failed to update status"
+      );
     }
   };
 
@@ -118,7 +153,6 @@ export default function TeacherAssignments() {
   // ================= UI =================
   return (
     <div className="space-y-6">
-
       <PageHeader
         title="Assignments"
         subtitle="Manage student submissions"
@@ -126,14 +160,16 @@ export default function TeacherAssignments() {
 
       {/* ACTION BAR */}
       <div className="flex flex-wrap gap-3 items-center">
-
         <NewAssignmentButton onRefresh={fetchTasks} />
 
         <Button variant="outline" onClick={fetchTasks}>
           Refresh
         </Button>
 
-        <Select value={statusFilter} onValueChange={setStatusFilter}>
+        <Select
+          value={statusFilter}
+          onValueChange={setStatusFilter}
+        >
           <SelectTrigger className="w-44">
             <SelectValue placeholder="Filter" />
           </SelectTrigger>
@@ -145,7 +181,6 @@ export default function TeacherAssignments() {
             <SelectItem value="Reviewed">Reviewed</SelectItem>
           </SelectContent>
         </Select>
-
       </div>
 
       {/* LIST */}
@@ -155,26 +190,28 @@ export default function TeacherAssignments() {
         </div>
       ) : (
         <div className="space-y-5">
-
           {filteredTasks.map((t) => (
-
-            <Card key={t._id} className="rounded-2xl border shadow-sm">
+            <Card
+              key={t._id}
+              className="rounded-2xl border shadow-sm"
+            >
               <CardContent className="p-6 space-y-5">
-
                 {/* HEADER */}
                 <div className="flex justify-between">
-
                   <div className="flex gap-4">
-
                     <div className="h-12 w-12 rounded-xl bg-gold-soft flex items-center justify-center">
                       <ClipboardList className="h-5 w-5" />
                     </div>
 
                     <div>
-                      <h2 className="text-lg font-semibold">{t.title}</h2>
+                      <h2 className="text-lg font-semibold">
+                        {t.title}
+                      </h2>
 
                       <div className="flex gap-2 mt-2 flex-wrap">
-                        <Badge variant="outline">Due: {t.due}</Badge>
+                        <Badge variant="outline">
+                          Due: {t.due}
+                        </Badge>
 
                         <Badge variant="secondary">
                           <Users className="h-3 w-3 mr-1" />
@@ -186,25 +223,19 @@ export default function TeacherAssignments() {
                         </Badge>
                       </div>
                     </div>
-
                   </div>
 
-                  <Badge>
-                    {t.status}
-                  </Badge>
-
+                  <Badge>{t.status}</Badge>
                 </div>
 
                 {/* SUBMISSIONS */}
                 {t.submissions?.length > 0 && (
                   <div className="border rounded-xl p-4 space-y-3 bg-gray-50">
-
                     <h3 className="text-sm font-medium">
                       📄 Submissions
                     </h3>
 
                     {t.submissions.map((s: any, i: number) => {
-
                       const isSelected =
                         reviewTarget.assignmentId === t._id &&
                         reviewTarget.studentId === s.studentId?._id;
@@ -214,9 +245,7 @@ export default function TeacherAssignments() {
                           key={i}
                           className="flex justify-between items-center border rounded-lg p-3 bg-white"
                         >
-
                           <div>
-
                             <div className="text-sm font-medium">
                               {s.studentId?.name}
                             </div>
@@ -225,26 +254,26 @@ export default function TeacherAssignments() {
                               {s.studentId?.email}
                             </div>
 
-                            {s.marks !== undefined && s.marks !== null && (
-                              <div className="text-xs text-green-600">
-                                Marks: {s.marks}
-                              </div>
-                            )}
+                            {s.marks !== undefined &&
+                              s.marks !== null && (
+                                <div className="text-xs text-green-600">
+                                  Marks: {s.marks}
+                                </div>
+                              )}
 
                             {s.feedback && (
                               <div className="text-xs text-muted-foreground">
                                 Feedback: {s.feedback}
                               </div>
                             )}
-
                           </div>
 
                           <div className="flex gap-2 items-center">
-
                             {s.fileUrl && (
                               <a
                                 href={s.fileUrl}
                                 target="_blank"
+                                rel="noopener noreferrer"
                                 className="text-blue-600 text-sm underline"
                               >
                                 View
@@ -253,11 +282,16 @@ export default function TeacherAssignments() {
 
                             <Button
                               size="sm"
-                              variant={isSelected ? "default" : "outline"}
+                              variant={
+                                isSelected ? "default" : "outline"
+                              }
                               onClick={() =>
                                 setReviewTarget((prev) =>
                                   isSelected
-                                    ? { assignmentId: null, studentId: null }
+                                    ? {
+                                        assignmentId: null,
+                                        studentId: null,
+                                      }
                                     : {
                                         assignmentId: t._id,
                                         studentId: s.studentId?._id,
@@ -267,13 +301,10 @@ export default function TeacherAssignments() {
                             >
                               {isSelected ? "Selected" : "Review"}
                             </Button>
-
                           </div>
-
                         </div>
                       );
                     })}
-
                   </div>
                 )}
 
@@ -281,13 +312,15 @@ export default function TeacherAssignments() {
                 {reviewTarget.assignmentId === t._id &&
                   reviewTarget.studentId && (
                     <div className="border rounded-xl p-4 bg-white shadow-sm">
-
                       <Button
                         size="sm"
                         variant="ghost"
                         className="mb-2"
                         onClick={() =>
-                          setReviewTarget({ assignmentId: null, studentId: null })
+                          setReviewTarget({
+                            assignmentId: null,
+                            studentId: null,
+                          })
                         }
                       >
                         ✕ Close
@@ -297,18 +330,13 @@ export default function TeacherAssignments() {
                         assignment={t}
                         studentId={reviewTarget.studentId}
                       />
-
                     </div>
                   )}
-
               </CardContent>
             </Card>
-
           ))}
-
         </div>
       )}
-
     </div>
   );
 }
