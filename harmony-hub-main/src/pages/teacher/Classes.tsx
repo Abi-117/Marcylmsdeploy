@@ -33,21 +33,24 @@ export default function TeacherClasses() {
     fetchClasses();
   }, [teacherId]);
 
-  const fetchClasses = async () => {
-    try {
-      setLoading(true);
+const fetchClasses = async () => {
+  try {
+    setLoading(true);
 
-      const res = await axios.get(
-        `${API}/classes/teacher/${teacherId}`
-      );
+    const res = await axios.get(
+      `${API}/classes/teacher/${teacherId}`
+    );
 
-      setClasses(res.data);
-    } catch (err) {
-      console.log(err);
-    } finally {
-      setLoading(false);
-    }
-  };
+    setClasses(res.data);
+
+    return res.data;
+  } catch (err) {
+    console.error("FETCH CLASSES ERROR:", err);
+    return [];
+  } finally {
+    setLoading(false);
+  }
+};
 
   // =========================
   // OPEN STUDENTS
@@ -96,25 +99,48 @@ export default function TeacherClasses() {
   // STATUS UPDATE
   // =========================
   const updateStatus = async (id: string, currentStatus: string) => {
-    try {
-      let nextStatus = "Completed";
+  try {
+    let nextStatus = "";
 
-      if (currentStatus === "Upcoming") {
-        nextStatus = "Live";
-      } else if (currentStatus === "Live") {
-        nextStatus = "Completed";
-      }
-
-      await axios.put(`${API}/classes/status/${id}`, {
-        status: nextStatus,
-      });
-
-      fetchClasses();
-    } catch (err) {
-      console.log(err);
+    if (currentStatus === "Upcoming") {
+      nextStatus = "Live";
+    } else if (currentStatus === "Live") {
+      nextStatus = "Completed";
+    } else {
+      return;
     }
-  };
 
+    const response = await axios.put(
+      `${API}/classes/status/${id}`,
+      {
+        status: nextStatus,
+      }
+    );
+
+    // Refresh classes from backend
+    const updatedClasses = await fetchClasses();
+
+    // Refresh selected class also
+    const updatedClass = updatedClasses.find(
+      (c: any) => c._id === id
+    );
+
+    if (updatedClass) {
+      setSelectedClass(updatedClass);
+      setStudents(updatedClass.students || []);
+    }
+
+    alert(response.data.message || `Class ${nextStatus} successfully`);
+
+  } catch (err: any) {
+    console.error("UPDATE STATUS ERROR:", err);
+
+    alert(
+      err.response?.data?.message ||
+      "Class status update failed"
+    );
+  }
+};
   // =========================
   // STATUS COLOR
   // =========================
@@ -175,12 +201,17 @@ export default function TeacherClasses() {
                   )}
 
                   <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => updateStatus(c._id, c.status)}
-                  >
-                    {c.status === "Upcoming" ? "Start" : "Complete"}
-                  </Button>
+  size="sm"
+  variant="ghost"
+  disabled={c.status === "Completed"}
+  onClick={() => updateStatus(c._id, c.status)}
+>
+  {c.status === "Upcoming"
+    ? "Start"
+    : c.status === "Live"
+    ? "Complete"
+    : "Completed"}
+</Button>
                 </div>
 
                 {/* STUDENTS */}
